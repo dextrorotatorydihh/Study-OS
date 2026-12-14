@@ -1,517 +1,52 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   LayoutDashboard, Target, Atom, FlaskConical, Dna, History, BarChart3,
-  Settings2, ChevronRight, X, Clock, Flame, TrendingUp,
+  Settings2, ChevronRight, Check, X, Clock, Flame, TrendingUp,
   Download, Upload, RotateCcw, PanelLeft, CheckCircle2, Circle, Sparkles,
   ArrowRight, BookOpen, ListChecks, Trophy, CalendarClock, Loader2, Search,
   AlertTriangle, Pencil, Plus, Minus, StickyNote, CalendarPlus, Trash2,
-  Gauge, Library, ClipboardList, Info, BatteryLow, BatteryMedium, BatteryFull, RefreshCcw
+  Zap, Gauge, Library, ClipboardList, Info, BatteryLow, BatteryMedium, BatteryFull, RefreshCcw
 } from "lucide-react";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   LineChart, Line, RadialBarChart, RadialBar, PolarAngleAxis
 } from "recharts";
-
-/* ============================== CHAPTER DATA (correctly classified) ============================== */
-
-const PHYSICS_UNITS = [
-  ["Mechanics", ["Units and Measurements", "Motion in a Straight Line", "Motion in a Plane", "Laws of Motion", "Work, Energy, and Power", "System of Particles and Rotational Motion", "Gravitation", "Mechanical Properties of Solids", "Mechanical Properties of Fluids"]],
-  ["Thermal Physics", ["Thermal Properties of Matter", "Thermodynamics", "Kinetic Theory"]],
-  ["Oscillations & Waves", ["Oscillations", "Waves"]],
-  ["Electrostatics & Current Electricity", ["Electric Charges and Fields", "Electrostatic Potential and Capacitance", "Current Electricity"]],
-  ["Magnetism & Electromagnetism", ["Moving Charges and Magnetism", "Magnetism and Matter", "Electromagnetic Induction", "Alternating Current", "Electromagnetic Waves"]],
-  ["Optics", ["Ray Optics and Optical Instruments", "Wave Optics"]],
-  ["Modern Physics", ["Dual Nature of Radiation and Matter", "Atoms", "Nuclei", "Semiconductor Electronics: Materials, Devices and Simple Circuits"]],
-  ["Practical Skills", ["Experimental Skills (Includes Vernier Calipers, Screw Gauge, etc.)"]],
-];
-
-const CHEMISTRY_UNITS = [
-  ["Physical Chemistry", ["Some Basic Concepts of Chemistry", "Structure of Atom", "Classification of Elements and Periodicity in Properties", "Chemical Bonding and Molecular Structure", "Chemical Thermodynamics", "Equilibrium", "Redox Reactions", "Solutions", "Electrochemistry", "Chemical Kinetics"]],
-  ["Inorganic Chemistry", ["The d- and f-Block Elements", "Coordination Compounds"]],
-  ["Organic Chemistry", ["Some Basic Principles of Organic Chemistry", "Hydrocarbons", "Purification and Characterisation of Organic Compounds", "Haloalkanes and Haloarenes", "Alcohols, Phenols and Ethers", "Aldehydes, Ketones and Carboxylic Acids", "Amines", "Biomolecules"]],
-  ["Practical Chemistry", ["Principles Related to Practical Chemistry"]],
-];
-
-const BIOLOGY_UNITS = [
-  ["Diversity in Living World", ["The Living World", "Biological Classification", "Plant Kingdom", "Animal Kingdom"]],
-  ["Structural Organisation", ["Morphology of Flowering Plants", "Anatomy of Flowering Plants", "Structural Organisation in Animals"]],
-  ["Cell Biology & Biomolecules", ["Cell: The Unit of Life", "Biomolecules", "Cell Cycle and Cell Division"]],
-  ["Plant Physiology", ["Photosynthesis in Higher Plants", "Respiration in Plants", "Plant Growth and Development"]],
-  ["Human Physiology", ["Breathing and Exchange of Gases", "Body Fluids and Circulation", "Excretory Products and their Elimination", "Locomotion and Movement", "Neural Control and Coordination", "Chemical Coordination and Integration"]],
-  ["Reproduction", ["Sexual Reproduction in Flowering Plants", "Human Reproduction", "Reproductive Health"]],
-  ["Genetics & Evolution", ["Principles of Inheritance and Variation", "Molecular Basis of Inheritance", "Evolution"]],
-  ["Biology in Human Welfare", ["Human Health and Disease", "Microbes in Human Welfare"]],
-  ["Biotechnology", ["Biotechnology: Principles and Processes", "Biotechnology and its Applications"]],
-  ["Ecology", ["Organisms and Populations", "Ecosystem", "Biodiversity and Conservation"]],
-];
-
-const SUBJECT_META = {
-  physics: { key: "physics", name: "Physics", icon: Atom, color: "#4FA8E0", units: PHYSICS_UNITS, defaultMinPerQ: 1.5, defaultMinPerPct: 2.5 },
-  chemistry: { key: "chemistry", name: "Chemistry", icon: FlaskConical, color: "#E8B84B", units: CHEMISTRY_UNITS, defaultMinPerQ: 1.5, defaultMinPerPct: 3 },
-  biology: { key: "biology", name: "Biology", icon: Dna, color: "#3ECF8E", units: BIOLOGY_UNITS, defaultMinPerQ: 1.2, defaultMinPerPct: 3 },
-};
-const SUBJECT_LIST = Object.values(SUBJECT_META);
-
-const ACCENTS = [
-  { name: "Violet", value: "#7C6FEE" }, { name: "Gold", value: "#E8B84B" },
-  { name: "Emerald", value: "#3ECF8E" }, { name: "Sky", value: "#4FA8E0" }, { name: "Rose", value: "#E8618C" },
-];
-
-const STATUS_COLOR = {
-  "Not Started": "#5C5C66", "Theory": "#4FA8E0", "Practice": "#E8B84B",
-  "Revision": "#9A90F5", "Exam Ready": "#F0B24A", "Mastered": "#3ECF8E", "Completed": "#3ECF8E",
-};
-
-const MODE_INFO = {
-  Normal: { color: "#4FA8E0", icon: Gauge, blurb: "Balanced pace across your started chapters." },
-  "Catch-up": { color: "#F2665A", icon: Flame, blurb: "Homework and mandatory backlog take priority." },
-  Revision: { color: "#9A90F5", icon: History, blurb: "A test is close — revision is the focus." },
-  Mastery: { color: "#3ECF8E", icon: Trophy, blurb: "Core work is strong. Pushing confidence and mastery resources." },
-};
-
-const PRIORITY_WEIGHT = { mandatory: 3, recommended: 2, mastery: 1 };
-const PRIORITY_COLOR = { mandatory: "#F2665A", recommended: "#F0B24A", mastery: "#3ECF8E" };
-const PRIORITY_LABEL = { mandatory: "Mandatory", recommended: "Recommended", mastery: "Mastery" };
-const PRIORITY_ORDER = ["mandatory", "recommended", "mastery"];
-
-const ENERGY_CONFIG = {
-  Low: { maxTasks: 3, sizeFactor: 0.55, allowMastery: false },
-  Medium: { maxTasks: 5, sizeFactor: 1, allowMastery: false },
-  High: { maxTasks: 8, sizeFactor: 1.6, allowMastery: true },
-};
-const ENERGY_ICON = { Low: BatteryLow, Medium: BatteryMedium, High: BatteryFull };
-
-/* ============================== HELPERS & STORAGE ============================== */
-
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-
-// Local-timezone YYYY-MM-DD helper (avoids UTC day-shift near midnight)
-const todayStr = (d = new Date()) => {
-  const yr = d.getFullYear();
-  const mo = String(d.getMonth() + 1).padStart(2, "0");
-  const da = String(d.getDate()).padStart(2, "0");
-  return `${yr}-${mo}-${da}`;
-};
-
-// Extract local YYYY-MM-DD from an ISO timestamp or YYYY-MM-DD string
-const localDateFromIso = (isoStr) => {
-  if (!isoStr) return "";
-  if (isoStr.length === 10) return isoStr;
-  return todayStr(new Date(isoStr));
-};
-
-function daysBetween(dateStr) {
-  if (!dateStr) return null;
-  const target = new Date(dateStr + "T00:00:00");
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  return Math.round((target - now) / 86400000);
-}
-
-function fmtMin(m) {
-  if (m == null || isNaN(m)) return "—";
-  m = Math.round(m);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60), rem = m % 60;
-  return rem ? `${h}h ${rem}m` : `${h}h`;
-}
-
-function fmtTimer(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-}
-
-function timeAgo(ts) {
-  if (!ts) return "Never";
-  const diff = Date.now() - ts;
-  const min = Math.floor(diff / 60000);
-  if (min < 1) return "Just now";
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  return `${Math.floor(hr / 24)}d ago`;
-}
-
-function fmtDate(dateStr) {
-  if (!dateStr) return "—";
-  return new Date(dateStr + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
-
-// Storage adapter: uses window.storage if available, falls back seamlessly to localStorage
-const safeStorage = {
-  async get(key) {
-    try {
-      if (typeof window !== "undefined" && window.storage && typeof window.storage.get === "function") {
-        const res = await window.storage.get(key, false);
-        if (res?.value) return res.value;
-      }
-    } catch (_) {
-      // Fall through to localStorage
-    }
-    try {
-      return window.localStorage.getItem(key);
-    } catch (_) {
-      return null;
-    }
-  },
-  async set(key, value) {
-    try {
-      if (typeof window !== "undefined" && window.storage && typeof window.storage.set === "function") {
-        await window.storage.set(key, value, false);
-      }
-    } catch (_) {
-      // Fall through to localStorage
-    }
-    try {
-      window.localStorage.setItem(key, value);
-    } catch (_) {
-      // Ignore quota errors
-    }
-  },
-};
-
-/* ============================== DATA MODEL ============================== */
-
-function buildInitialSubjects() {
-  const subjects = {};
-  for (const key of Object.keys(SUBJECT_META)) {
-    const meta = SUBJECT_META[key];
-    const chapters = [];
-    for (const [unit, names] of meta.units) {
-      for (const name of names) chapters.push({ id: `${key}-${slug(name)}`, name, unit, resources: [] });
-    }
-    subjects[key] = { chapters, minPerQ: meta.defaultMinPerQ, minPerPct: meta.defaultMinPerPct };
-  }
-  return subjects;
-}
-
-function defaultData() {
-  return {
-    version: 4,
-    subjects: buildInitialSubjects(),
-    weights: { theory: 34, question: 33, revision: 33 },
-    globalMinPerQ: 1.5,
-    sessionHistory: [],
-    chapterMeta: { physics: {}, chemistry: {}, biology: {} },
-    tests: [],
-    dailyInput: { hours: 3, energy: "Medium", homework: "", manualMode: null },
-    missionChecks: {},
-    settings: { accent: "#7C6FEE", darkMode: true },
-  };
-}
-
-const STORAGE_KEY = "study_os_v4";
-
-function getMeta(data, subjectKey, chapterId) {
-  return data.chapterMeta?.[subjectKey]?.[chapterId] || {
-    difficulty: "Medium", notes: { observations: "", weakAreas: "" },
-    lastRevised: null, nextRevision: null, revisionHistory: [], completed: false,
-  };
-}
-
-/* ---- progress math ---- */
-
-function chapterStats(chapter, sessionHistory) {
-  const theoryRes = chapter.resources.filter((r) => r.type === "theory" && r.category === "theory");
-  const revisionRes = chapter.resources.filter((r) => r.type === "theory" && r.category === "revision");
-  const questionRes = chapter.resources.filter((r) => r.type === "question");
-  const confRes = chapter.resources.filter((r) => r.type === "theory");
-
-  const avg = (arr, f) => (arr.length ? arr.reduce((s, r) => s + f(r), 0) / arr.length : null);
-
-  const studyProgress = avg(theoryRes, (r) => r.studyProgress);
-  const revisionProgress = avg(revisionRes, (r) => r.studyProgress);
-  const questionProgress = avg(questionRes, (r) => (r.totalQuestions ? (r.completedQuestions / r.totalQuestions) * 100 : 0));
-  const confidence = avg(confRes, (r) => r.confidence);
-
-  const questionsSolved = questionRes.reduce((s, r) => s + (r.completedQuestions || 0), 0);
-  const timeMin = sessionHistory.filter((s) => s.chapterId === chapter.id).reduce((s, e) => s + (e.actualMin || 0), 0);
-  const lastUpdated = chapter.resources.reduce((max, r) => (r.lastUpdated && (!max || r.lastUpdated > max) ? r.lastUpdated : max), null);
-
-  return {
-    theoryPct: studyProgress,
-    revisionPct: revisionProgress,
-    questionPct: questionProgress,
-    confidence,
-    questionsSolved,
-    timeMin,
-    lastUpdated,
-    hasResources: chapter.resources.length > 0,
-  };
-}
-
-function chapterMastery(stats, weights) {
-  const parts = [];
-  if (stats.theoryPct != null) parts.push([stats.theoryPct, weights.theory]);
-  if (stats.questionPct != null) parts.push([stats.questionPct, weights.question]);
-  if (stats.revisionPct != null) parts.push([stats.revisionPct, weights.revision]);
-  if (!parts.length) return null;
-  const totalW = parts.reduce((s, [, w]) => s + w, 0);
-  // Fallback to equal weight if user sets active component weights to 0
-  if (totalW <= 0) {
-    return parts.reduce((s, [v]) => s + v, 0) / parts.length;
-  }
-  return parts.reduce((s, [v, w]) => s + v * w, 0) / totalW;
-}
-
-function chapterMandatoryPct(chapter) {
-  const mand = chapter.resources.filter((r) => (r.priority || "recommended") === "mandatory");
-  if (!mand.length) return null;
-  const vals = mand.map((r) => (r.type === "question" ? (r.totalQuestions ? (r.completedQuestions / r.totalQuestions) * 100 : 0) : r.studyProgress));
-  return vals.reduce((a, b) => a + b, 0) / vals.length;
-}
-
-function chapterStatus(stats, mastery, meta) {
-  if (meta?.completed) return "Completed";
-  if (!stats.hasResources) return "Not Started";
-  if (mastery == null) return "Not Started";
-  if (mastery >= 95) return "Mastered";
-  if ((stats.revisionPct ?? 0) > 0 && (stats.revisionPct ?? 0) < 100) return "Revision";
-  if ((stats.questionPct ?? 0) > 0 || (stats.theoryPct ?? 0) >= 80) return "Practice";
-  return "Theory";
-}
-
-function subjectOverall(subjectKey, subjects, sessionHistory, weights) {
-  const chapters = subjects[subjectKey].chapters;
-  const withRes = chapters.map((c) => {
-    const stats = chapterStats(c, sessionHistory);
-    return { c, stats, mastery: chapterMastery(stats, weights) };
-  }).filter((x) => x.stats.hasResources);
-  const avg = (f) => { const v = withRes.map(f).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
-  return {
-    overall: avg((x) => x.mastery), theory: avg((x) => x.stats.theoryPct), question: avg((x) => x.stats.questionPct),
-    revision: avg((x) => x.stats.revisionPct), confidence: avg((x) => x.stats.confidence),
-    questionsSolved: withRes.reduce((s, x) => s + x.stats.questionsSolved, 0),
-    timeMin: withRes.reduce((s, x) => s + x.stats.timeMin, 0),
-    count: withRes.length, total: chapters.length,
-  };
-}
-
-function nearestTest(tests) {
-  const upcoming = (tests || []).map((t) => ({ ...t, days: daysBetween(t.date) })).filter((t) => t.days !== null && t.days >= 0);
-  upcoming.sort((a, b) => a.days - b.days);
-  return upcoming[0] || null;
-}
-
-function testStatusLabel(days) {
-  if (days == null) return "Past";
-  if (days < 0) return "Past";
-  if (days === 0) return "Today";
-  if (days <= 3) return "Soon";
-  return "Upcoming";
-}
-
-function preparedness(test, data) {
-  const vals = [];
-  test.chapters.forEach(({ subjectKey, chapterId }) => {
-    const chapter = data.subjects[subjectKey]?.chapters.find((c) => c.id === chapterId);
-    if (!chapter) return;
-    const stats = chapterStats(chapter, data.sessionHistory);
-    if (!stats.hasResources) return;
-    const mastery = chapterMastery(stats, data.weights);
-    const mandatory = chapterMandatoryPct(chapter);
-    const conf = stats.confidence;
-    let score = 0;
-    if (mastery != null) score += mastery * 0.4;
-    if (conf != null) score += conf * 0.3;
-    if (mandatory != null) score += mandatory * 0.3;
-    else if (mastery != null) score += mastery * 0.3;
-    vals.push(score);
-  });
-  if (!vals.length) return { score: 0, label: "Needs Work" };
-  const score = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-  const label = score >= 80 ? "Exam Ready" : score >= 50 ? "On Track" : "Needs Work";
-  return { score, label };
-}
-
-/* ---- resource library (aggregated by name across chapters) ---- */
-
-function buildResourceLibrary(subjectKey, subjects) {
-  const map = {};
-  subjects[subjectKey].chapters.forEach((chapter) => {
-    chapter.resources.forEach((r) => {
-      const key = `${r.type}::${r.category || ""}::${r.name}`;
-      if (!map[key]) map[key] = { key, name: r.name, type: r.type, category: r.category, priority: r.priority || "recommended", totalQ: 0, doneQ: 0, sumPct: 0, n: 0, chapters: [] };
-      const e = map[key];
-      if (r.type === "question") {
-        e.totalQ += r.totalQuestions || 0; e.doneQ += r.completedQuestions || 0;
-        e.chapters.push({ name: chapter.name, pct: r.totalQuestions ? Math.round((r.completedQuestions / r.totalQuestions) * 100) : 0 });
-      } else {
-        e.sumPct += r.studyProgress; e.n += 1;
-        e.chapters.push({ name: chapter.name, pct: Math.round(r.studyProgress) });
-      }
-    });
-  });
-  return Object.values(map).map((e) => ({
-    ...e, pct: e.type === "question" ? (e.totalQ ? Math.round((e.doneQ / e.totalQ) * 100) : 0) : (e.n ? Math.round(e.sumPct / e.n) : 0),
-  }));
-}
-
-/* ---- test urgency & chapter-test mapping ---- */
-
-function testUrgency(days) {
-  if (days == null) return { mult: 1, phase: "none" };
-  if (days <= 1) return { mult: 3.5, phase: "pure-revision" };
-  if (days <= 3) return { mult: 2.6, phase: "focus-tested" };
-  if (days <= 7) return { mult: 1.9, phase: "revision-heavy" };
-  if (days <= 14) return { mult: 1.4, phase: "elevated" };
-  return { mult: 1.05, phase: "normal" };
-}
-
-function buildChapterTestMap(tests) {
-  const map = {};
-  (tests || []).forEach((t) => {
-    const days = daysBetween(t.date);
-    if (days == null || days < 0) return;
-    (t.chapters || []).forEach(({ subjectKey, chapterId }) => {
-      const key = `${subjectKey}:${chapterId}`;
-      if (!map[key] || days < map[key].days) map[key] = { days, name: t.name };
-    });
-  });
-  return map;
-}
-
-/* ---- study mode determination (auto, with manual override) ---- */
-
-function determineMode(data) {
-  if (data.dailyInput.manualMode) return { mode: data.dailyInput.manualMode, manual: true };
-  const homeworkGiven = (data.dailyInput.homework || "").trim().length > 0;
-  if (homeworkGiven) return { mode: "Catch-up", manual: false };
-  const test = nearestTest(data.tests);
-  if (test && test.days <= 7) return { mode: "Revision", manual: false };
-
-  const started = [];
-  SUBJECT_LIST.forEach((s) => data.subjects[s.key].chapters.forEach((c) => {
-    const st = chapterStats(c, data.sessionHistory);
-    if (st.hasResources) started.push({ st, mastery: chapterMastery(st, data.weights), mandatory: chapterMandatoryPct(c) });
-  }));
-  const mandVals = started.map((x) => x.mandatory).filter((v) => v != null);
-  const avgMandatory = mandVals.length ? mandVals.reduce((a, b) => a + b, 0) / mandVals.length : null;
-  if (avgMandatory != null && avgMandatory < 55) return { mode: "Catch-up", manual: false };
-
-  const masteryVals = started.map((x) => x.mastery).filter((v) => v != null);
-  const avgMastery = masteryVals.length ? masteryVals.reduce((a, b) => a + b, 0) / masteryVals.length : 0;
-  const revisionDone = started.every((x) => x.st.revisionPct == null || x.st.revisionPct >= 90);
-  if (started.length > 0 && avgMastery >= 85 && revisionDone) return { mode: "Mastery", manual: false };
-
-  return { mode: "Normal", manual: false };
-}
-
-/* ---- AI mission planner: pure function of live data, deterministic task ids ---- */
-
-function generatePlan(data) {
-  const { mode, manual } = determineMode(data);
-  const energyKey = data.dailyInput.energy || "Medium";
-  const energy = ENERGY_CONFIG[energyKey] || ENERGY_CONFIG.Medium;
-  const hoursBudget = Math.max(0, Number(data.dailyInput.hours) || 0) * 60;
-  const homeworkGiven = (data.dailyInput.homework || "").trim().length > 0;
-  const testMap = buildChapterTestMap(data.tests);
-  const nearest = nearestTest(data.tests);
-
-  let restrictSet = null, restrictPhase = null;
-  if (nearest && nearest.days <= 3) {
-    restrictPhase = nearest.days <= 1 ? "pure-revision" : "focus-tested";
-    restrictSet = new Set(nearest.chapters.map((c) => `${c.subjectKey}:${c.chapterId}`));
-  }
-
-  const cap = energy.maxTasks + (homeworkGiven ? 1 : 0);
-  const tasks = []; let usedMin = 0; const idsSeen = new Set();
-  const pushTask = (t) => {
-    if (idsSeen.has(t.id)) return false;
-    if (tasks.length >= cap) return false;
-    if (usedMin + t.estMin > hoursBudget && tasks.length > 0) return false;
-    tasks.push(t); usedMin += t.estMin; idsSeen.add(t.id); return true;
-  };
-
-  if (homeworkGiven) {
-    pushTask({
-      id: `homework:${todayStr()}`, subjectKey: null, chapterId: null, subject: "General", chapter: "Homework",
-      resource: data.dailyInput.homework.slice(0, 90), kind: "homework",
-      estMin: Math.round(Math.min(90, Math.max(30, hoursBudget * 0.5) || 45)), priority: "High", reason: "Homework given today",
-    });
-  }
-
-  const candidates = [];
-  SUBJECT_LIST.forEach((subject) => {
-    data.subjects[subject.key].chapters.forEach((chapter) => {
-      const key = `${subject.key}:${chapter.id}`;
-      if (restrictSet && !restrictSet.has(key)) return;
-      const stats = chapterStats(chapter, data.sessionHistory);
-      if (!stats.hasResources) return;
-      const testInfo = testMap[key];
-      const urgency = testInfo ? testUrgency(testInfo.days) : { mult: 1, phase: "none" };
-      const lowConf = stats.confidence != null && stats.confidence < 50;
-
-      chapter.resources.forEach((r) => {
-        const priority = r.priority || "recommended";
-        if (priority === "mastery" && !energy.allowMastery) return;
-        if (mode === "Catch-up" && priority !== "mandatory") return;
-        if (restrictPhase === "pure-revision" && !(r.type === "theory" && r.category === "revision")) return;
-
-        let score = (PRIORITY_WEIGHT[priority] || 1) * urgency.mult * (lowConf ? 1.3 : 1);
-        if (mode === "Revision" && r.type === "theory" && r.category === "revision") score *= 1.6;
-
-        const testReason = testInfo ? `Test in ${testInfo.days}d — ${testInfo.name}` : (lowConf ? "Low confidence chapter" : null);
-
-        if (r.type === "question") {
-          const remaining = (r.totalQuestions || 0) - (r.completedQuestions || 0);
-          if (!r.totalQuestions || remaining <= 0) return;
-          const rate = r.minPerQ ?? data.subjects[subject.key].minPerQ ?? data.globalMinPerQ;
-          const chunk = Math.max(5, Math.round(20 * energy.sizeFactor));
-          const suggested = (mode === "Catch-up" || restrictPhase) ? remaining : Math.min(remaining, chunk);
-          candidates.push({
-            id: `${key}:${r.id}`, subjectKey: subject.key, chapterId: chapter.id, subject: subject.name, chapter: chapter.name,
-            resource: r.name, kind: "question", remaining, suggested, estMin: Math.max(1, Math.round(suggested * rate)),
-            score, priority: PRIORITY_LABEL[priority], reason: testReason || "Question practice gap",
-          });
-        } else {
-          if (r.studyProgress >= 100) return;
-          const rate = r.minPerPct ?? data.subjects[subject.key].minPerPct;
-          const increment = Math.max(10, Math.round((r.category === "revision" ? 30 : 20) * energy.sizeFactor));
-          const target = Math.min(100, r.studyProgress + increment);
-          const work = target - r.studyProgress;
-          candidates.push({
-            id: `${key}:${r.id}`, subjectKey: subject.key, chapterId: chapter.id, subject: subject.name, chapter: chapter.name,
-            resource: r.name, kind: "theory", target, currentPct: Math.round(r.studyProgress), estMin: Math.max(1, Math.round(work * rate)),
-            score, priority: PRIORITY_LABEL[priority], reason: testReason || (r.category === "revision" ? "Revision due" : "Theory reading gap"),
-          });
-        }
-      });
-    });
-  });
-
-  candidates.sort((a, b) => b.score - a.score);
-
-  // mission balancing: round-robin across subjects to avoid one subject dominating
-  const bySubject = {};
-  candidates.forEach((c) => { (bySubject[c.subjectKey] = bySubject[c.subjectKey] || []).push(c); });
-  const subjectKeys = Object.keys(bySubject);
-  const balanced = [];
-  let guard = 0;
-  while (subjectKeys.some((k) => bySubject[k].length) && guard < candidates.length + 10) {
-    for (const k of subjectKeys) { if (bySubject[k].length) balanced.push(bySubject[k].shift()); }
-    guard++;
-  }
-
-  balanced.forEach((c) => pushTask(c));
-
-  const warnings = [];
-  if (homeworkGiven && hoursBudget > 0 && hoursBudget < 60) warnings.push({ id: "hw", text: "Not enough hours today to comfortably finish the homework." });
-  if (nearest) {
-    const testChapters = nearest.chapters.map(({ subjectKey, chapterId }) => data.subjects[subjectKey]?.chapters.find((c) => c.id === chapterId)).filter(Boolean);
-    const lowMastery = testChapters.filter((c) => (chapterMastery(chapterStats(c, data.sessionHistory), data.weights) ?? 0) < 70);
-    if (nearest.days <= 7 && lowMastery.length) warnings.push({ id: "mast", text: `${lowMastery.length} chapter(s) for "${nearest.name}" (in ${nearest.days}d) are below 70% mastery.` });
-  }
-  const overdue = [];
-  SUBJECT_LIST.forEach((s) => data.subjects[s.key].chapters.forEach((c) => { const meta = getMeta(data, s.key, c.id); if (meta.nextRevision && daysBetween(meta.nextRevision) < 0) overdue.push(c); }));
-  if (overdue.length) warnings.push({ id: "rev", text: `${overdue.length} chapter${overdue.length > 1 ? "s" : ""} overdue for revision.` });
-
-  return { mode, manual, energy: energyKey, tasks, warnings, restrictPhase };
-}
+import {
+  SUBJECT_META,
+  SUBJECT_LIST,
+  ACCENTS,
+  STATUS_COLOR,
+  MODE_INFO,
+  PRIORITY_COLOR,
+  PRIORITY_LABEL,
+  PRIORITY_ORDER,
+  ENERGY_ICON,
+} from "./data/syllabus";
+import {
+  uid,
+  clamp,
+  todayStr,
+  daysBetween,
+  fmtMin,
+  timeAgo,
+  fmtDate,
+  defaultData,
+  normalizeData,
+  STORAGE_KEY,
+} from "./utils/datesAndStorage";
+import {
+  getMeta,
+  chapterStats,
+  chapterMastery,
+  chapterStatus,
+  subjectOverall,
+  nearestTest,
+  testStatusLabel,
+  preparedness,
+  buildResourceLibrary,
+  generatePlan,
+} from "./engine/metrics";
 
 /* ============================== GLOBAL STYLE ============================== */
 
@@ -647,26 +182,6 @@ function NumberStepper({ value, onChange, min = 0, max = 9999, step = 1 }) {
     </div>
   );
 }
-
-function LiveSessionTimer({ startedAt }) {
-  const [elapsedSec, setElapsedSec] = useState(() => (startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0));
-  useEffect(() => {
-    if (!startedAt) return;
-    const id = setInterval(() => setElapsedSec(Math.floor((Date.now() - startedAt) / 1000)), 1000);
-    return () => clearInterval(id);
-  }, [startedAt]);
-  return (
-    <div className="glass" style={{ borderRadius: 12, padding: "12px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-      <span style={{ fontSize: 12, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
-        <Clock size={14} className="accent-text" /> Live Session Timer
-      </span>
-      <span className="font-mono font-display" style={{ fontSize: 20, fontWeight: 700, color: "var(--accent)" }}>
-        {fmtTimer(elapsedSec)}
-      </span>
-    </div>
-  );
-}
-
 const circleBtn = { width: 32, height: 32, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--surface-2)", color: "var(--text)", display: "flex", alignItems: "center", justifyContent: "center" };
 const primaryBtn = { background: "var(--accent)", color: "#0A0A0E", border: "none", borderRadius: 10, padding: "10px 18px", fontWeight: 600, cursor: "pointer", fontSize: 13.5 };
 const ghostBtn = { background: "var(--surface-2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 18px", fontWeight: 600, cursor: "pointer", fontSize: 13.5 };
@@ -803,7 +318,7 @@ function Dashboard({ data, setPage, setOpenChapter, searchIndex, onNavigate }) {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(); d.setDate(d.getDate() - i);
       const key = todayStr(d);
-      const minutes = data.sessionHistory.filter((s) => localDateFromIso(s.date) === key).reduce((s, e) => s + (e.actualMin || 0), 0);
+      const minutes = data.sessionHistory.filter((s) => s.date.slice(0, 10) === key).reduce((s, e) => s + (e.actualMin || 0), 0);
       arr.push({ day: d.toLocaleDateString(undefined, { weekday: "short" }), minutes: Math.round(minutes) });
     }
     return arr;
@@ -850,7 +365,7 @@ function Dashboard({ data, setPage, setOpenChapter, searchIndex, onNavigate }) {
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16, marginBottom: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 16, marginBottom: 16 }}>
         <div className="glass" style={{ borderRadius: 20, padding: 24, display: "flex", alignItems: "center", gap: 28, flexWrap: "wrap" }}>
           <div style={{ position: "relative", width: 130, height: 130, flexShrink: 0 }}>
             <div style={{ position: "absolute", inset: 0 }}><Ring pct={physics.overall} color={SUBJECT_META.physics.color} size={130} stroke={9} /></div>
@@ -907,7 +422,7 @@ function Dashboard({ data, setPage, setOpenChapter, searchIndex, onNavigate }) {
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16, marginBottom: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 16, marginBottom: 16 }}>
         <div className="glass" style={{ borderRadius: 20, padding: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
             <div className="font-display" style={{ fontWeight: 600, fontSize: 15 }}>Weekly Study Time</div><TrendingUp size={15} color="var(--text-dim)" />
@@ -940,7 +455,7 @@ function Dashboard({ data, setPage, setOpenChapter, searchIndex, onNavigate }) {
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
         <div className="glass" style={{ borderRadius: 20, padding: 20 }}>
           <div className="font-display" style={{ fontWeight: 600, fontSize: 15, marginBottom: 12 }}>Active Chapters</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1069,7 +584,7 @@ const TABS = [
 
 function ChapterModal({ subjectKey, subject, chapter, data, meta, initialTab, onClose, updateMeta, actions }) {
   const [tab, setTab] = useState(initialTab || "overview");
-  useEffect(() => { setTab(initialTab || "overview"); }, [chapter.id, initialTab]);
+  useEffect(() => { setTab(initialTab || "overview"); }, [chapter.id]);
   const stats = chapterStats(chapter, data.sessionHistory);
   const mastery = chapterMastery(stats, data.weights);
   const status = chapterStatus(stats, mastery, meta);
@@ -1304,16 +819,13 @@ function MissionPage({ data, updateDailyInput, setManualMode, toggleMission, set
         <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
           <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 8 }}>Study Mode</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-            {["Normal", "Catch-up", "Revision", "Mastery"].map((m) => {
-              const ModeIcon = MODE_INFO[m].icon;
-              return (
-                <button key={m} onClick={() => setManualMode(data.dailyInput.manualMode === m ? null : m)} style={{
-                  display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 9, fontSize: 12,
-                  border: mission.mode === m ? `1px solid ${MODE_INFO[m].color}` : "1px solid var(--border)",
-                  background: mission.mode === m ? `${MODE_INFO[m].color}18` : "transparent", color: "var(--text)",
-                }}><ModeIcon size={13} color={MODE_INFO[m].color} />{m}</button>
-              );
-            })}
+            {["Normal", "Catch-up", "Revision", "Mastery"].map((m) => (
+              <button key={m} onClick={() => setManualMode(data.dailyInput.manualMode === m ? null : m)} style={{
+                display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 9, fontSize: 12,
+                border: mission.mode === m ? `1px solid ${MODE_INFO[m].color}` : "1px solid var(--border)",
+                background: mission.mode === m ? `${MODE_INFO[m].color}18` : "transparent", color: "var(--text)",
+              }}><MODE_INFO.Normal.icon size={0} />{m}</button>
+            ))}
           </div>
           {mission.manual ? (
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -1568,7 +1080,7 @@ function RevisionPage({ data }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{overdue.map((r) => <Row key={r.chapter.id + r.subject.key} r={r} />)}</div>
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 20 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
         <div>
           <div className="font-display" style={{ fontWeight: 600, fontSize: 14, marginBottom: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--text-dim)" }}><CalendarClock size={14} /> UPCOMING ({upcoming.length})</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1608,7 +1120,7 @@ function AnalyticsPage({ data }) {
       for (let d = 0; d < 7; d++) {
         const day = new Date(); day.setDate(day.getDate() - w * 7 - d);
         const key = todayStr(day);
-        if (data.sessionHistory.some((s) => localDateFromIso(s.date) === key)) active++;
+        if (data.sessionHistory.some((s) => s.date.slice(0, 10) === key)) active++;
       }
       weeks.push({ week: w === 0 ? "This wk" : `-${w}w`, pct: Math.round((active / 7) * 100) });
     }
@@ -1639,7 +1151,7 @@ function AnalyticsPage({ data }) {
         <MiniRing pct={avgConfidence} color="#E8618C" label="Confidence" />
         <MiniRing pct={avgMastery} color="#3ECF8E" label="Mastery" />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
         <div className="glass" style={{ borderRadius: 20, padding: 20 }}>
           <div className="font-display" style={{ fontWeight: 600, fontSize: 15, marginBottom: 6 }}>Subject Mastery</div>
           <ResponsiveContainer width="100%" height={220}>
@@ -1649,7 +1161,7 @@ function AnalyticsPage({ data }) {
               <Tooltip contentStyle={{ background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }} />
             </RadialBarChart>
           </ResponsiveContainer>
-          <div style={{ display: "flex", justifyContent: "center", gap: 16, marginTop: 4, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", justifyContent: "center", gap: 16, marginTop: 4 }}>
             {radialData.map((d) => <span key={d.name} style={{ fontSize: 11, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 7, height: 7, borderRadius: 999, background: d.fill }} /> {d.name} {d.value}%</span>)}
           </div>
         </div>
@@ -1666,7 +1178,7 @@ function AnalyticsPage({ data }) {
           </ResponsiveContainer>
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginTop: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginTop: 16 }}>
         {[["Physics", physics, SUBJECT_META.physics.color], ["Chemistry", chemistry, SUBJECT_META.chemistry.color], ["Biology", biology, SUBJECT_META.biology.color]].map(([name, s, color]) => (
           <div key={name} className="glass" style={{ borderRadius: 18, padding: 18 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}><span style={{ width: 9, height: 9, borderRadius: 999, background: color }} /><div className="font-display" style={{ fontWeight: 600, fontSize: 14 }}>{name}</div></div>
@@ -1687,8 +1199,6 @@ function AnalyticsPage({ data }) {
 
 function SettingsPage({ data, updateSettings, updateWeights, updateSubjectRate, updateGlobalMinPerQ, onReset, onExport, onImport }) {
   const fileRef = useRef(null);
-  const weightSum = (data.weights.theory || 0) + (data.weights.question || 0) + (data.weights.revision || 0);
-
   return (
     <div className="fade-in">
       <TopBar title="Settings" subtitle="Personalize Study OS and manage your data" />
@@ -1735,12 +1245,7 @@ function SettingsPage({ data, updateSettings, updateWeights, updateSubjectRate, 
         </div>
 
         <div className="glass" style={{ borderRadius: 18, padding: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-            <div className="font-display" style={{ fontWeight: 600, fontSize: 14 }}>Mastery Weights</div>
-            <span className="font-mono" style={{ fontSize: 11.5, color: weightSum === 0 ? "#F2665A" : "var(--text-dim)" }}>
-              Total: {weightSum} {weightSum === 0 ? "(equal fallback active)" : ""}
-            </span>
-          </div>
+          <div className="font-display" style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Mastery Weights</div>
           <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 12 }}>Confidence is never part of Mastery — only Theory / Question / Revision progress.</div>
           {["theory", "question", "revision"].map((f) => (
             <div key={f} style={{ marginBottom: 10 }}>
@@ -1785,9 +1290,9 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const raw = await safeStorage.get(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
+        const res = await window.storage.get(STORAGE_KEY, false);
+        if (res?.value) {
+          const parsed = JSON.parse(res.value);
           setData({ ...defaultData(), ...parsed, dailyInput: { ...defaultData().dailyInput, ...(parsed.dailyInput || {}) }, settings: { ...defaultData().settings, ...(parsed.settings || {}) } });
         }
       } catch (e) { /* nothing saved yet */ }
@@ -1797,7 +1302,7 @@ export default function App() {
 
   const persist = useCallback((next) => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => { safeStorage.set(STORAGE_KEY, JSON.stringify(next)); }, 300);
+    saveTimer.current = setTimeout(() => { window.storage.set(STORAGE_KEY, JSON.stringify(next), false).catch(() => {}); }, 350);
   }, []);
 
   const updateData = useCallback((updater) => {
@@ -1893,8 +1398,9 @@ export default function App() {
   const updateGlobalMinPerQ = useCallback((value) => { updateData((prev) => ({ ...prev, globalMinPerQ: value })); }, [updateData]);
 
   const onReset = useCallback(() => {
-    setModal({ kind: "confirm-reset" });
-  }, []);
+    if (!confirm("Reset all progress? This cannot be undone.")) return;
+    updateData((prev) => ({ ...defaultData(), settings: prev.settings }));
+  }, [updateData]);
 
   const onExport = useCallback(() => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -1908,10 +1414,7 @@ export default function App() {
       try {
         const parsed = JSON.parse(reader.result);
         updateData({ ...defaultData(), ...parsed, dailyInput: { ...defaultData().dailyInput, ...(parsed.dailyInput || {}) }, settings: { ...defaultData().settings, ...(parsed.settings || {}) } });
-        setModal({ kind: "notice", title: "Backup Restored", message: "Your Study OS data has been imported successfully." });
-      } catch (e) {
-        setModal({ kind: "notice", title: "Import Failed", message: "That file couldn't be read as valid Study OS JSON data." });
-      }
+      } catch (e) { alert("That file couldn't be read as Study OS data."); }
     };
     reader.readAsText(file);
   }, [updateData]);
@@ -1958,7 +1461,7 @@ export default function App() {
       <GlobalStyle accent={accent} dark={dark} />
       <div style={{ display: "flex" }}>
         <Sidebar page={page} setPage={(p) => { setPage(p); setOpenChapter(null); }} collapsed={collapsed} setCollapsed={setCollapsed} />
-        <div style={{ flex: 1, padding: "28px 32px", maxWidth: 1180, margin: "0 auto", width: "100%", minWidth: 0 }}>
+        <div style={{ flex: 1, padding: "28px 32px", maxWidth: 1180, margin: "0 auto", width: "100%" }}>
           {page === "dashboard" && <Dashboard data={data} setPage={setPage} setOpenChapter={setOpenChapter} searchIndex={searchIndex} onNavigate={onNavigate} />}
           {page === "mission" && <MissionPage data={data} updateDailyInput={updateDailyInput} setManualMode={setManualMode} toggleMission={toggleMission} setPage={setPage} setOpenChapter={setOpenChapter} />}
           {page === "physics" && <SubjectPage subjectKey="physics" {...subjectPageProps} />}
@@ -1971,33 +1474,6 @@ export default function App() {
           {page === "settings" && <SettingsPage data={data} updateSettings={updateSettings} updateWeights={updateWeights} updateSubjectRate={updateSubjectRate} updateGlobalMinPerQ={updateGlobalMinPerQ} onReset={onReset} onExport={onExport} onImport={onImport} />}
         </div>
       </div>
-
-      {/* ---- Custom confirmation & notice modals ---- */}
-      {modal?.kind === "confirm-reset" && (
-        <Modal onClose={() => setModal(null)}>
-          <h3 className="font-display" style={{ marginTop: 0, color: "#F2665A" }}>Reset all progress?</h3>
-          <p style={{ fontSize: 13.5, color: "var(--text-dim)", marginBottom: 18 }}>
-            This will permanently clear every resource, test, and session log. Your theme and accent color will be kept.
-          </p>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button style={ghostBtn} onClick={() => setModal(null)}>Cancel</button>
-            <button style={{ ...primaryBtn, background: "#F2665A", color: "#fff" }} onClick={() => {
-              updateData((prev) => ({ ...defaultData(), settings: prev.settings }));
-              setModal(null);
-            }}>Reset Everything</button>
-          </div>
-        </Modal>
-      )}
-
-      {modal?.kind === "notice" && (
-        <Modal onClose={() => setModal(null)}>
-          <h3 className="font-display" style={{ marginTop: 0 }}>{modal.title}</h3>
-          <p style={{ fontSize: 13.5, color: "var(--text-dim)", marginBottom: 18 }}>{modal.message}</p>
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button style={primaryBtn} onClick={() => setModal(null)}>OK</button>
-          </div>
-        </Modal>
-      )}
 
       {/* ---- Session flow modals ---- */}
       {modal?.kind === "add" && (
@@ -2068,12 +1544,12 @@ export default function App() {
             <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 10 }}>Remaining: {remaining} of {r.totalQuestions}</div>
             <label style={lbl}>How many questions do you want to solve this session?</label>
             <div style={{ display: "flex", justifyContent: "center", padding: "10px 0" }}>
-              <NumberStepper value={modal.count} onChange={(v) => setModal({ ...modal, count: v })} min={1} max={Math.max(1, remaining)} step={5} />
+              <NumberStepper value={modal.count} onChange={(v) => setModal({ ...modal, count: v })} min={1} max={remaining} step={5} />
             </div>
             <div className="glass" style={{ borderRadius: 10, padding: 12, fontSize: 13, marginBottom: 12 }}>Estimated time: <strong>{fmtMin(estMin)}</strong> ({rate} min/question)</div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button style={ghostBtn} onClick={() => setModal(null)}>Cancel</button>
-              <button style={primaryBtn} disabled={remaining <= 0} onClick={() => setModal({ ...modal, kind: "q-inprogress", estMin, startedAt: Date.now() })}>Start Session</button>
+              <button style={primaryBtn} onClick={() => setModal({ ...modal, kind: "q-inprogress", estMin })}>Start Session</button>
             </div>
           </Modal>
         );
@@ -2085,13 +1561,9 @@ export default function App() {
           <Modal onClose={() => setModal(null)}>
             <h3 className="font-display" style={{ marginTop: 0 }}>Session in progress</h3>
             <p style={{ color: "var(--text-dim)", fontSize: 14 }}>Solving {modal.count} questions from {r.name}. Estimated {fmtMin(modal.estMin)}.</p>
-            <LiveSessionTimer startedAt={modal.startedAt} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button style={ghostBtn} onClick={() => setModal(null)}>Cancel</button>
-              <button style={primaryBtn} onClick={() => {
-                const elapsedMin = modal.startedAt ? Math.max(1, Math.round((Date.now() - modal.startedAt) / 60000)) : Math.round(modal.estMin);
-                setModal({ ...modal, kind: "q-finish", actualMin: elapsedMin });
-              }}>Finish Session</button>
+              <button style={primaryBtn} onClick={() => setModal({ ...modal, kind: "q-finish", actualMin: Math.round(modal.estMin) })}>Finish Session</button>
             </div>
           </Modal>
         );
@@ -2129,7 +1601,7 @@ export default function App() {
             <div className="glass" style={{ borderRadius: 10, padding: 12, fontSize: 13, marginBottom: 12 }}>Work: {Math.max(0, work).toFixed(0)}% · Estimated time: <strong>{fmtMin(Math.max(0, estMin))}</strong> ({rate} min/%)</div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button style={ghostBtn} onClick={() => setModal(null)}>Cancel</button>
-              <button style={primaryBtn} disabled={modal.target <= r.studyProgress} onClick={() => setModal({ ...modal, kind: "t-inprogress", estMin, startedAt: Date.now() })}>Start Session</button>
+              <button style={primaryBtn} disabled={modal.target <= r.studyProgress} onClick={() => setModal({ ...modal, kind: "t-inprogress", estMin })}>Start Session</button>
             </div>
           </Modal>
         );
@@ -2141,13 +1613,9 @@ export default function App() {
           <Modal onClose={() => setModal(null)}>
             <h3 className="font-display" style={{ marginTop: 0 }}>Session in progress</h3>
             <p style={{ color: "var(--text-dim)", fontSize: 14 }}>Reading {r.name} to {modal.target}%. Estimated {fmtMin(modal.estMin)}.</p>
-            <LiveSessionTimer startedAt={modal.startedAt} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button style={ghostBtn} onClick={() => setModal(null)}>Cancel</button>
-              <button style={primaryBtn} onClick={() => {
-                const elapsedMin = modal.startedAt ? Math.max(1, Math.round((Date.now() - modal.startedAt) / 60000)) : Math.round(modal.estMin);
-                setModal({ ...modal, kind: "t-finish", actualMin: elapsedMin, confidence: r.confidence });
-              }}>Finish Session</button>
+              <button style={primaryBtn} onClick={() => setModal({ ...modal, kind: "t-finish", actualMin: Math.round(modal.estMin), confidence: r.confidence })}>Finish Session</button>
             </div>
           </Modal>
         );
