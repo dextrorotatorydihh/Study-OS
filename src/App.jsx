@@ -31,9 +31,11 @@ import {
   fmtMin,
   timeAgo,
   fmtDate,
+  addDaysToDateStr,
   defaultData,
   normalizeData,
   STORAGE_KEY,
+  safeStorage,
 } from "./utils/datesAndStorage";
 import {
   getMeta,
@@ -666,9 +668,18 @@ function ChapterModal({ subjectKey, subject, chapter, data, meta, initialTab, on
                 <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
                   <div>
                     <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>Next Revision</div>
-                    <input type="date" value={meta.nextRevision || ""} onChange={(e) => updateMeta(subjectKey, chapter.id, { ...meta, nextRevision: e.target.value })} style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: 8, padding: "5px 8px", fontSize: 12, marginTop: 4 }} />
+                    <input type="date" value={meta.nextRevision || ""} onChange={(e) => updateMeta(subjectKey, chapter.id, { ...meta, nextRevision: e.target.value || null })} style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: 8, padding: "5px 8px", fontSize: 12, marginTop: 4 }} />
                   </div>
-                  <button onClick={() => updateMeta(subjectKey, chapter.id, { ...meta, revisionHistory: [...(meta.revisionHistory || []), Date.now()], lastRevised: todayStr() })}
+                  <button onClick={() => {
+                    const today = todayStr();
+                    const suggestedDays = (stats.confidence ?? 50) >= 75 ? 7 : meta.difficulty === "Hard" ? 2 : 3;
+                    updateMeta(subjectKey, chapter.id, {
+                      ...meta,
+                      revisionHistory: [...(meta.revisionHistory || []), Date.now()],
+                      lastRevised: today,
+                      nextRevision: addDaysToDateStr(today, suggestedDays),
+                    });
+                  }}
                     style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", borderRadius: 9, border: "1px solid var(--border)", background: "transparent", color: "var(--text)", fontSize: 12 }}>
                     <CalendarClock size={13} /> Log a revision today
                   </button>
@@ -889,12 +900,13 @@ function TestModal({ data, existing, onClose, onSave }) {
   const [priority, setPriority] = useState(existing?.priority || "Normal");
   const [sel, setSel] = useState(() => {
     const init = {};
-    (existing?.chapters || []).forEach((c) => { init[`${c.subjectKey}:${c.chapterId}`] = true; });
+    (Array.isArray(existing?.chapters) ? existing.chapters : []).forEach((c) => { init[`${c.subjectKey}:${c.chapterId}`] = true; });
     return init;
   });
+  const selectedCount = Object.values(sel).filter(Boolean).length;
   const toggle = (subjectKey, chapterId) => { const key = `${subjectKey}:${chapterId}`; setSel((prev) => ({ ...prev, [key]: !prev[key] })); };
   const save = () => {
-    if (!name.trim() || !date) return;
+    if (!name.trim() || !date || selectedCount === 0) return;
     const chapters = Object.keys(sel).filter((k) => sel[k]).map((k) => { const [subjectKey, chapterId] = k.split(":"); return { subjectKey, chapterId }; });
     const subjects = [...new Set(chapters.map((c) => c.subjectKey))];
     onSave({ id: existing?.id || uid(), name: name.trim(), date, chapters, subjects, notes, priority, status: "auto", createdAt: existing?.createdAt || Date.now() });
@@ -910,12 +922,12 @@ function TestModal({ data, existing, onClose, onSave }) {
         <div style={{ padding: 20, overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
             <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6 }}>Test Name</div>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Weekly Test 12" style={{ width: "100%", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 9, padding: "9px 10px", fontSize: 13 }} />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Weekly Test 12" style={{ width: "100%", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 9, padding: "9px 10px", fontSize: 13 }} />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6 }}>Date</div>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: "100%", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 9, padding: "9px 10px", fontSize: 13 }} />
+              <input required type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: "100%", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 9, padding: "9px 10px", fontSize: 13 }} />
             </div>
             <div>
               <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6 }}>Priority</div>
@@ -933,6 +945,7 @@ function TestModal({ data, existing, onClose, onSave }) {
           </div>
           <div>
             <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 8 }}>Chapters Included</div>
+            <div style={{ fontSize: 11, color: "var(--text-dimmer)", marginBottom: 8 }}>{selectedCount} selected · select at least one chapter</div>
             {SUBJECT_LIST.map((subject) => (
               <div key={subject.key} style={{ marginBottom: 12 }}>
                 <div style={{ fontSize: 11.5, color: subject.color, marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}><subject.icon size={12} /> {subject.name}</div>
@@ -948,7 +961,7 @@ function TestModal({ data, existing, onClose, onSave }) {
           </div>
         </div>
         <div style={{ padding: 16, borderTop: "1px solid var(--border)" }}>
-          <button onClick={save} className="accent-bg" style={{ width: "100%", padding: "10px 0", borderRadius: 10, border: "none", color: "#0A0A0E", fontWeight: 600, fontSize: 13 }}>Save Test</button>
+          <button disabled={!name.trim() || !date || selectedCount === 0} onClick={save} className="accent-bg" style={{ width: "100%", padding: "10px 0", borderRadius: 10, border: "none", color: "#0A0A0E", fontWeight: 600, fontSize: 13, opacity: !name.trim() || !date || selectedCount === 0 ? 0.5 : 1 }}>Save Test</button>
         </div>
       </div>
     </div>
@@ -958,7 +971,13 @@ function TestModal({ data, existing, onClose, onSave }) {
 function TestsPage({ data, addOrUpdateTest, removeTest }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
-  const tests = (data.tests || []).map((t) => ({ ...t, days: daysBetween(t.date) })).sort((a, b) => a.days - b.days);
+  const tests = (data.tests || []).map((t) => ({ ...t, chapters: Array.isArray(t.chapters) ? t.chapters : [], days: daysBetween(t.date) })).sort((a, b) => {
+    const rank = (days) => days == null ? 2 : days < 0 ? 1 : 0;
+    const rankDiff = rank(a.days) - rank(b.days);
+    if (rankDiff) return rankDiff;
+    if (a.days == null) return 0;
+    return a.days < 0 ? b.days - a.days : a.days - b.days;
+  });
 
   return (
     <div className="fade-in">
@@ -970,11 +989,11 @@ function TestsPage({ data, addOrUpdateTest, removeTest }) {
         {tests.map((t) => {
           const prep = preparedness(t, data);
           const status = testStatusLabel(t.days);
-          const statusColor = t.days < 0 ? "#5C5C66" : t.days <= 3 ? "#F2665A" : "#4FA8E0";
+          const statusColor = t.days == null || t.days < 0 ? "#5C5C66" : t.days <= 3 ? "#F2665A" : "#4FA8E0";
           return (
             <div key={t.id} className="glass" style={{ borderRadius: 18, padding: 18, display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
               <div style={{ minWidth: 70, textAlign: "center" }}>
-                <div className="font-mono font-display" style={{ fontSize: 26, fontWeight: 700, color: statusColor }}>{t.days < 0 ? "—" : `${t.days}d`}</div>
+                <div className="font-mono font-display" style={{ fontSize: 26, fontWeight: 700, color: statusColor }}>{t.days == null || t.days < 0 ? "—" : `${t.days}d`}</div>
                 <div style={{ fontSize: 9.5, color: "var(--text-dimmer)" }}>{status}</div>
               </div>
               <div style={{ flex: 1, minWidth: 200 }}>
@@ -1049,15 +1068,18 @@ function RevisionPage({ data }) {
         if (revisionRes.length === 0) return;
         const avgPct = revisionRes.reduce((s, r) => s + r.studyProgress, 0) / revisionRes.length;
         const meta = getMeta(data, subject.key, chapter.id);
-        list.push({ subject, chapter, avgPct, complete: avgPct >= 100, meta, revisionRes });
+        const hasRevisionLog = meta.revisionHistory.length > 0 || meta.lastRevised;
+        list.push({ subject, chapter, avgPct, complete: avgPct >= 100 && hasRevisionLog, meta, revisionRes });
       });
     });
     return list;
   }, [data]);
 
   const overdue = all.filter((r) => r.meta.nextRevision && daysBetween(r.meta.nextRevision) < 0);
-  const upcoming = all.filter((r) => !r.complete && !overdue.includes(r)).sort((a, b) => b.avgPct - a.avgPct);
-  const completed = all.filter((r) => r.complete);
+  const upcoming = all.filter((r) => !r.complete && !overdue.includes(r) && r.meta.nextRevision)
+    .sort((a, b) => a.meta.nextRevision.localeCompare(b.meta.nextRevision));
+  const unscheduled = all.filter((r) => !r.complete && !overdue.includes(r) && !r.meta.nextRevision);
+  const completed = all.filter((r) => r.complete && !overdue.includes(r));
 
   const Row = ({ r }) => (
     <div className="glass" style={{ borderRadius: 14, padding: "12px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -1080,12 +1102,19 @@ function RevisionPage({ data }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{overdue.map((r) => <Row key={r.chapter.id + r.subject.key} r={r} />)}</div>
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 20 }}>
         <div>
           <div className="font-display" style={{ fontWeight: 600, fontSize: 14, marginBottom: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--text-dim)" }}><CalendarClock size={14} /> UPCOMING ({upcoming.length})</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {upcoming.length === 0 && <div style={{ fontSize: 12.5, color: "var(--text-dimmer)" }}>Nothing pending — add revision resources to chapters to track this.</div>}
+            {upcoming.length === 0 && <div style={{ fontSize: 12.5, color: "var(--text-dimmer)" }}>No scheduled revisions coming up.</div>}
             {upcoming.map((r) => <Row key={r.chapter.id + r.subject.key} r={r} />)}
+          </div>
+        </div>
+        <div>
+          <div className="font-display" style={{ fontWeight: 600, fontSize: 14, marginBottom: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--text-dim)" }}><CalendarClock size={14} /> UNSCHEDULED ({unscheduled.length})</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {unscheduled.length === 0 && <div style={{ fontSize: 12.5, color: "var(--text-dimmer)" }}>All pending revision resources have a date.</div>}
+            {unscheduled.map((r) => <Row key={r.chapter.id + r.subject.key} r={r} />)}
           </div>
         </div>
         <div>
@@ -1290,19 +1319,19 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await window.storage.get(STORAGE_KEY, false);
-        if (res?.value) {
-          const parsed = JSON.parse(res.value);
-          setData({ ...defaultData(), ...parsed, dailyInput: { ...defaultData().dailyInput, ...(parsed.dailyInput || {}) }, settings: { ...defaultData().settings, ...(parsed.settings || {}) } });
-        }
-      } catch (e) { /* nothing saved yet */ }
-      setLoading(false);
+        const saved = await safeStorage.get(STORAGE_KEY);
+        if (saved) setData(normalizeData(JSON.parse(saved)));
+      } catch {
+        setData(defaultData());
+      } finally {
+        setLoading(false);
+      }
     })();
   }, []);
 
   const persist = useCallback((next) => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => { window.storage.set(STORAGE_KEY, JSON.stringify(next), false).catch(() => {}); }, 350);
+    saveTimer.current = setTimeout(() => { void safeStorage.set(STORAGE_KEY, JSON.stringify(next)); }, 350);
   }, []);
 
   const updateData = useCallback((updater) => {
@@ -1413,7 +1442,7 @@ export default function App() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result);
-        updateData({ ...defaultData(), ...parsed, dailyInput: { ...defaultData().dailyInput, ...(parsed.dailyInput || {}) }, settings: { ...defaultData().settings, ...(parsed.settings || {}) } });
+        updateData(normalizeData(parsed));
       } catch (e) { alert("That file couldn't be read as Study OS data."); }
     };
     reader.readAsText(file);

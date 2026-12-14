@@ -1,5 +1,5 @@
-import { SUBJECT_LIST, PRIORITY_WEIGHT } from "../data/syllabus";
-import { clamp, daysBetween } from "../utils/datesAndStorage";
+import { SUBJECT_LIST, PRIORITY_WEIGHT, PRIORITY_LABEL, ENERGY_CONFIG } from "../data/syllabus.js";
+import { clamp, daysBetween, todayStr } from "../utils/datesAndStorage.js";
 
 export function getMeta(data, subjectKey, chapterId) {
   return data.chapterMeta?.[subjectKey]?.[chapterId] || {
@@ -90,19 +90,14 @@ function testStatusLabel(days) {
 
 function preparedness(test, data) {
   const vals = [];
-  test.chapters.forEach(({ subjectKey, chapterId }) => {
+  (Array.isArray(test?.chapters) ? test.chapters : []).forEach(({ subjectKey, chapterId }) => {
     const chapter = data.subjects[subjectKey]?.chapters.find((c) => c.id === chapterId);
     if (!chapter) return;
     const stats = chapterStats(chapter, data.sessionHistory);
-    if (!stats.hasResources) return;
-    const mastery = chapterMastery(stats, data.weights);
+    const mastery = stats.hasResources ? chapterMastery(stats, data.weights) : 0;
     const mandatory = chapterMandatoryPct(chapter);
     const conf = stats.confidence;
-    let score = 0;
-    if (mastery != null) score += mastery * 0.4;
-    if (conf != null) score += conf * 0.3;
-    if (mandatory != null) score += mandatory * 0.3;
-    else if (mastery != null) score += mastery * 0.3;
+    const score = (mastery ?? 0) * 0.4 + (conf ?? 0) * 0.3 + (mandatory ?? mastery ?? 0) * 0.3;
     vals.push(score);
   });
   if (!vals.length) return { score: 0, label: "Needs Work" };
@@ -152,7 +147,9 @@ function buildChapterTestMap(tests) {
     if (days == null || days < 0) return;
     (t.chapters || []).forEach(({ subjectKey, chapterId }) => {
       const key = `${subjectKey}:${chapterId}`;
-      if (!map[key] || days < map[key].days) map[key] = { days, name: t.name };
+      if (!map[key] || days < map[key].days || (days === map[key].days && (t.priority === "Critical" || (t.priority === "High" && map[key].priority !== "Critical")))) {
+        map[key] = { days, name: t.name, priority: t.priority || "Normal" };
+      }
     });
   });
   return map;
@@ -198,7 +195,7 @@ function generatePlan(data) {
   let restrictSet = null, restrictPhase = null;
   if (nearest && nearest.days <= 3) {
     restrictPhase = nearest.days <= 1 ? "pure-revision" : "focus-tested";
-    restrictSet = new Set(nearest.chapters.map((c) => `${c.subjectKey}:${c.chapterId}`));
+    restrictSet = new Set((nearest.chapters || []).map((c) => `${c.subjectKey}:${c.chapterId}`));
   }
 
   const cap = energy.maxTasks + (homeworkGiven ? 1 : 0);
@@ -235,7 +232,8 @@ function generatePlan(data) {
         if (mode === "Catch-up" && priority !== "mandatory") return;
         if (restrictPhase === "pure-revision" && !(r.type === "theory" && r.category === "revision")) return;
 
-        let score = (PRIORITY_WEIGHT[priority] || 1) * urgency.mult * (lowConf ? 1.3 : 1);
+        const testPriorityMultiplier = testInfo?.priority === "Critical" ? 1.25 : testInfo?.priority === "High" ? 1.1 : 1;
+        let score = (PRIORITY_WEIGHT[priority] || 1) * urgency.mult * testPriorityMultiplier * (lowConf ? 1.3 : 1);
         if (mode === "Revision" && r.type === "theory" && r.category === "revision") score *= 1.6;
 
         const testReason = testInfo ? `Test in ${testInfo.days}d — ${testInfo.name}` : (lowConf ? "Low confidence chapter" : null);
@@ -285,7 +283,7 @@ function generatePlan(data) {
   const warnings = [];
   if (homeworkGiven && hoursBudget > 0 && hoursBudget < 60) warnings.push({ id: "hw", text: "Not enough hours today to comfortably finish the homework." });
   if (nearest) {
-    const testChapters = nearest.chapters.map(({ subjectKey, chapterId }) => data.subjects[subjectKey]?.chapters.find((c) => c.id === chapterId)).filter(Boolean);
+    const testChapters = (nearest.chapters || []).map(({ subjectKey, chapterId }) => data.subjects[subjectKey]?.chapters.find((c) => c.id === chapterId)).filter(Boolean);
     const lowMastery = testChapters.filter((c) => (chapterMastery(chapterStats(c, data.sessionHistory), data.weights) ?? 0) < 70);
     if (nearest.days <= 7 && lowMastery.length) warnings.push({ id: "mast", text: `${lowMastery.length} chapter(s) for "${nearest.name}" (in ${nearest.days}d) are below 70% mastery.` });
   }
